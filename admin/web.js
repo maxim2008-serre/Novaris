@@ -444,7 +444,9 @@
             <td>
               <div class="user-cell">
                 <span class="avatar" style="--accent:${color}">${esc(initials(user.name))}</span>
-                <div class="user-copy">
+                <div class="user-copy" title="${esc(user.name)}${
+            user.email ? ` — ${esc(user.email)}` : ""
+          }">
                   <span class="user-name">${esc(user.name)}${
             user.role === "admin" ? '<span class="user-role">Admin</span>' : ""
           }</span>
