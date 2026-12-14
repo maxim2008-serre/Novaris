@@ -1,5 +1,5 @@
 window.NOVARIS_DATA = {
-  "generatedAt": "2026-12-14T09:40:29.677Z",
+  "generatedAt": "2026-12-14T09:43:00.042Z",
   "repo": "maxim2008-serre/Novaris",
   "repoUrl": "https://github.com/maxim2008-serre/Novaris",
   "issuesUrl": "https://github.com/maxim2008-serre/Novaris/issues",
@@ -10,12 +10,12 @@ window.NOVARIS_DATA = {
   },
   "counts": {
     "total": 81,
-    "open": 52,
-    "closed": 29,
-    "done": 32,
+    "open": 51,
+    "closed": 30,
+    "done": 33,
     "doing": 9,
     "approved": 4,
-    "pending": 36
+    "pending": 35
   },
   "team": [
     {
@@ -25,11 +25,11 @@ window.NOVARIS_DATA = {
       "initials": "CB",
       "color": "#A45CFF",
       "total": 27,
-      "done": 11,
-      "remaining": 16,
-      "closed": 9,
-      "open": 18,
-      "progress": 41
+      "done": 12,
+      "remaining": 15,
+      "closed": 10,
+      "open": 17,
+      "progress": 44
     },
     {
       "login": "maxim2008-serre",
@@ -62,7 +62,7 @@ window.NOVARIS_DATA = {
     {
       "name": "hecho",
       "color": "#2EE6B8",
-      "count": 25
+      "count": 26
     },
     {
       "name": "finanzas",
@@ -678,15 +678,20 @@ window.NOVARIS_DATA = {
     {
       "number": 55,
       "title": "Diseñar panel de administración.",
-      "state": "open",
-      "status": "backlog",
-      "projectStatus": "backlog",
-      "projectStatusLabel": "To do",
+      "state": "closed",
+      "status": "hecho",
+      "projectStatus": "hecho",
+      "projectStatusLabel": "Done",
       "assignee": "carlosbieravazquez-prog",
       "assigneeName": "Carlos",
-      "labels": [],
+      "labels": [
+        {
+          "name": "hecho",
+          "color": "#2EE6B8"
+        }
+      ],
       "createdAt": "2026-11-26T13:30:07Z",
-      "closedAt": null,
+      "closedAt": "2026-12-14T09:42:39Z",
       "url": "https://github.com/maxim2008-serre/Novaris/issues/55"
     },
     {
