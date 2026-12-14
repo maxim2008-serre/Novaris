@@ -1,61 +1,36 @@
 (() => {
   "use strict";
 
-  const data = window.NOVARIS_WEB;
   const $ = (selector, root = document) => root.querySelector(selector);
 
-  if (!data) return;
-
-  const STORAGE_KEY = "novaris.admin.web.deletedUsers";
+  const API = "/api/novaris";
+  const LOGIN_PATH = "/login?next=/novaris";
   const PLAN_COLORS = {
-    Gratis: "#9AA2B8",
-    "Nova mensual": "#2EE6B8",
-    "Nova anual": "#A45CFF",
-    Aula: "#FFB84D",
+    free: "#9AA2B8",
+    guest: "#6C8CFF",
+    aula: "#FFB84D",
   };
-  const SECTION_COLORS = {
-    misiones: "#2EE6B8",
-    base: "#A45CFF",
-    tienda: "#FFB84D",
-    ranking: "#6C8CFF",
-  };
+  const SECTION_COLORS = ["#2EE6B8", "#A45CFF", "#FFB84D", "#6C8CFF"];
   const MOVEMENT_COLORS = {
-    mision: "#2EE6B8",
     registro: "#A45CFF",
+    partida: "#2EE6B8",
     compra: "#FFB84D",
-    sesion: "#6C8CFF",
+    admin: "#6C8CFF",
   };
-  const SECTIONS = [
-    ["misiones", "Misiones"],
-    ["base", "Base 3D"],
-    ["tienda", "Tienda"],
-    ["ranking", "Ranking"],
-  ];
 
-  const state = { query: "", plan: "todos" };
-  const deleted = new Set(readDeleted());
+  const state = {
+    query: "",
+    plan: "todos",
+    summary: null,
+    users: [],
+    currentUser: null,
+    pendingDelete: null,
+    loading: false,
+  };
 
   const fmtNumber = new Intl.NumberFormat("es-ES");
   const fmtDate = new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short", year: "numeric" });
   const fmtWeekday = new Intl.DateTimeFormat("es-ES", { weekday: "short" });
-
-  function readDeleted() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function persistDeleted() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([...deleted]));
-    } catch {
-      // El panel sigue funcionando sin persistencia.
-    }
-  }
 
   function esc(value) {
     return String(value).replace(/[&<>"']/g, (char) => {
@@ -72,19 +47,26 @@
   }
 
   function fmtDuration(seconds) {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.round((seconds % 3600) / 60);
+    const total = Number(seconds) || 0;
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.round((total % 3600) / 60);
     if (hours > 0) return `${hours} h ${minutes} min`;
     return `${minutes} min`;
   }
 
+  function plural(count, singular, many) {
+    return `${fmtNumber.format(Number(count) || 0)} ${Number(count) === 1 ? singular : many}`;
+  }
+
   function fmtAverage(seconds) {
-    const minutes = Math.floor(seconds / 60);
-    const rest = Math.round(seconds % 60);
+    const total = Number(seconds) || 0;
+    const minutes = Math.floor(total / 60);
+    const rest = Math.round(total % 60);
     return `${minutes} min ${rest.toString().padStart(2, "0")} s`;
   }
 
   function timeAgo(iso) {
+    if (!iso) return "Nunca";
     const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
     if (minutes < 1) return "ahora";
     if (minutes < 60) return `hace ${minutes} min`;
@@ -96,35 +78,103 @@
   }
 
   function initials(name) {
-    return name
+    return String(name || "?")
       .split(" ")
       .slice(0, 2)
-      .map((part) => part[0])
+      .map((part) => part[0] ?? "")
       .join("")
       .toUpperCase();
   }
 
-  function visibleUsers() {
-    return data.users.filter((user) => !deleted.has(user.id));
+  function planLabel(plan) {
+    const labels = {
+      free: "Gratis",
+      guest: "Invitado",
+      aula: "Aula",
+      nova_monthly: "Nova mensual",
+      nova_yearly: "Nova anual",
+      nova_mensual: "Nova mensual",
+      nova_anual: "Nova anual",
+    };
+    if (labels[plan]) return labels[plan];
+    return String(plan || "Gratis")
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (char) => char.toUpperCase());
+  }
+
+  function planColor(plan) {
+    if (PLAN_COLORS[plan]) return PLAN_COLORS[plan];
+    if (/anual|annual|year/i.test(plan)) return "#A45CFF";
+    if (/mensual|month/i.test(plan)) return "#2EE6B8";
+    return "#A45CFF";
   }
 
   function stats() {
-    const users = visibleUsers();
-    const now = Date.now();
-    const activeToday = users.filter((user) => now - new Date(user.lastSeenAt).getTime() <= 86400000).length;
-    const retained = users.filter((user) => now - new Date(user.lastSeenAt).getTime() <= 7 * 86400000).length;
-    const sessionsToday = users.reduce((sum, user) => sum + user.sessionsToday, 0);
-    const totalSeconds = users.reduce((sum, user) => sum + user.totalSeconds, 0);
-    const totalSessions = users.reduce((sum, user) => sum + user.sessions, 0);
+    const summary = state.summary ?? {};
+    const total = Number(summary.totalUsers ?? state.users.length ?? 0);
     return {
-      users,
-      total: users.length,
-      activeToday,
-      sessionsToday,
-      averageSession: totalSessions === 0 ? 0 : Math.round(totalSeconds / totalSessions),
-      retention: users.length === 0 ? 0 : Math.round((retained / users.length) * 100),
-      totalSeconds,
+      total,
+      registered: Number(summary.registeredUsers ?? 0),
+      guests: Number(summary.guestUsers ?? 0),
+      activeToday: Number(summary.activeToday ?? 0),
+      sessionsToday: Number(summary.sessionsToday ?? 0),
+      avgSession: Number(summary.avgSessionSeconds ?? 0),
+      retention: total > 0 ? Math.round((Number(summary.retained7d ?? 0) / total) * 100) : 0,
+      runsToday: Number(summary.runsToday ?? 0),
+      gameplaySeconds: Number(summary.gameplaySeconds ?? 0),
     };
+  }
+
+  function setStatus(text, isError = false) {
+    const element = $("#web-status");
+    if (!element) return;
+    element.textContent = text;
+    element.classList.toggle("web-status--error", isError);
+  }
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
+      credentials: "same-origin",
+      cache: "no-store",
+      ...options,
+      headers: {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(options.headers ?? {}),
+      },
+    });
+    const payload = await response.json().catch(() => null);
+    const code = payload?.error?.code;
+    if (
+      response.status === 401 ||
+      (response.status === 403 && (code === "common.errors.forbidden" || !code))
+    ) {
+      window.location.replace(LOGIN_PATH);
+      const error = new Error("unauthorized");
+      error.code = "unauthorized";
+      throw error;
+    }
+    if (!response.ok || !payload || payload.ok === false) {
+      const error = new Error(code ?? "common.errors.server");
+      error.code = code ?? "common.errors.server";
+      throw error;
+    }
+    return payload;
+  }
+
+  function populatePlanFilter() {
+    const select = $("#web-plan-filter");
+    if (!select) return;
+    const current = select.value;
+    const plans = new Map();
+    for (const user of state.users) plans.set(user.plan, planLabel(user.plan));
+    select.innerHTML =
+      '<option value="todos">Todos los planes</option>' +
+      [...plans.entries()]
+        .sort((left, right) => left[1].localeCompare(right[1], "es"))
+        .map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`)
+        .join("");
+    select.value = plans.has(current) ? current : "todos";
+    state.plan = select.value;
   }
 
   function kpiCard({ label, value, meta, icon, color }) {
@@ -144,7 +194,11 @@
       kpiCard({
         label: "Usuarios",
         value: fmtNumber.format(summary.total),
-        meta: `${summary.activeToday} activos hoy`,
+        meta: `${plural(summary.registered, "registrado", "registrados")} · ${plural(
+          summary.guests,
+          "invitado",
+          "invitados"
+        )}`,
         icon: "i-users",
         color: "#A45CFF",
       }),
@@ -157,15 +211,15 @@
       }),
       kpiCard({
         label: "Tiempo medio",
-        value: `${Math.round(summary.averageSession / 60)} min`,
-        meta: "por sesión",
+        value: `${Math.round(summary.avgSession / 60)} min`,
+        meta: "por sesión estimada",
         icon: "i-clock",
         color: "#FFB84D",
       }),
       kpiCard({
         label: "Sesiones hoy",
         value: fmtNumber.format(summary.sessionsToday),
-        meta: "abiertas en la web",
+        meta: `${plural(summary.runsToday, "partida", "partidas")} hoy`,
         icon: "i-globe",
         color: "#6C8CFF",
       }),
@@ -174,7 +228,9 @@
 
   function shortDate(iso) {
     const date = new Date(`${iso}T00:00:00`);
-    return `${date.getDate()} ${new Intl.DateTimeFormat("es-ES", { month: "short" }).format(date).replace(".", "")}`;
+    return `${date.getDate()} ${new Intl.DateTimeFormat("es-ES", { month: "short" })
+      .format(date)
+      .replace(".", "")}`;
   }
 
   function smoothPath(points) {
@@ -189,22 +245,29 @@
   }
 
   function renderActivity() {
-    const series = data.series;
+    const series = state.summary?.series ?? [];
     const container = $("#web-activity");
+    if (!container) return;
+    if (series.length === 0) {
+      container.innerHTML = '<p class="kempty">Sin actividad en los últimos 14 días.</p>';
+      $("#web-activity-meta").innerHTML = "";
+      return;
+    }
+
     const measured = Math.round(container.clientWidth);
     const width = measured > 40 ? measured : 720;
     const height = 238;
     const pad = { top: 14, right: 10, bottom: 26, left: 34 };
     const plotWidth = width - pad.left - pad.right;
     const innerHeight = height - pad.top - pad.bottom;
-    const max = Math.max(...series.map((day) => day.active), 1);
-    const yMax = Math.ceil((max * 1.15) / 5) * 5;
+    const max = Math.max(...series.map((day) => Number(day.active) || 0), 1);
+    const yMax = Math.max(5, Math.ceil((max * 1.15) / 5) * 5);
     const summary = stats();
     const labelStep = width < 480 ? 4 : 3;
 
     const points = series.map((day, index) => ({
-      x: pad.left + (index * plotWidth) / (series.length - 1),
-      y: pad.top + innerHeight - (day.active / yMax) * innerHeight,
+      x: pad.left + (index * plotWidth) / Math.max(1, series.length - 1),
+      y: pad.top + innerHeight - ((Number(day.active) || 0) / yMax) * innerHeight,
       day,
     }));
 
@@ -214,8 +277,7 @@
     )} L${points[0].x.toFixed(1)},${(pad.top + innerHeight).toFixed(1)} Z`;
     const lastIndex = series.length - 1;
     const lastStepIndex = Math.floor(lastIndex / labelStep) * labelStep;
-    const includeLast =
-      lastIndex === lastStepIndex || points[lastIndex].x - points[lastStepIndex].x >= 44;
+    const includeLast = lastIndex === lastStepIndex || points[lastIndex].x - points[lastStepIndex].x >= 44;
 
     const grid = [0, 1, 2, 3, 4, 5]
       .map((step) => {
@@ -246,13 +308,13 @@
             point.day.date
           )}: ${point.day.active} usuarios activos · ${point.day.sessions} sesiones · ${fmtAverage(
             point.day.avgSeconds
-          )} de media</title></circle>`
+          )} de media · ${point.day.runs} partidas</title></circle>`
       )
       .join("");
 
-    const average = Math.round(series.reduce((sum, day) => sum + day.active, 0) / series.length);
+    const average = Math.round(series.reduce((sum, day) => sum + (Number(day.active) || 0), 0) / series.length);
 
-    $("#web-activity").innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Usuarios activos en los últimos 14 días">
+    container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Usuarios activos en los últimos 14 días">
       <defs>
         <linearGradient id="activity-fill" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#2EE6B8" stop-opacity="0.28"/>
@@ -268,14 +330,17 @@
 
     $("#web-activity-meta").innerHTML = `
       <span><i></i>Usuarios activos</span>
-      <span>Máximo ${max}</span>
-      <span>Media ${average}</span>
-      <span>${fmtNumber.format(summary.sessionsToday)} sesiones hoy</span>`;
+      <span>Máximo ${fmtNumber.format(max)}</span>
+      <span>Media ${fmtNumber.format(average)}</span>
+      <span>${plural(summary.sessionsToday, "sesión", "sesiones")} · ${plural(
+      summary.runsToday,
+      "partida",
+      "partidas"
+    )} hoy</span>`;
   }
 
   function renderMovements() {
-    const visible = new Set(visibleUsers().map((user) => user.id));
-    const movements = data.movements.filter((movement) => visible.has(movement.userId)).slice(0, 6);
+    const movements = state.summary?.movements ?? [];
     $("#web-movements").innerHTML = movements.length
       ? movements
           .map((movement) => {
@@ -284,7 +349,7 @@
               <span class="movement-dot"></span>
               <div>
                 <p><strong>${esc(movement.userName)}</strong> ${esc(movement.text)}</p>
-                <time datetime="${movement.at}">${timeAgo(movement.at)}</time>
+                <time datetime="${esc(movement.at)}">${timeAgo(movement.at)}</time>
               </div>
             </li>`;
           })
@@ -293,35 +358,46 @@
   }
 
   function renderSections() {
-    const users = visibleUsers();
-    const totals = { misiones: 0, base: 0, tienda: 0, ranking: 0 };
-    for (const user of users) {
-      for (const key of Object.keys(totals)) totals[key] += user.sections[key];
-    }
-    const max = Math.max(...Object.values(totals), 1);
-    const total = Object.values(totals).reduce((sum, value) => sum + value, 0);
+    const sections = state.summary?.sections ?? [];
+    const total = sections.reduce((sum, section) => sum + (Number(section.seconds) || 0), 0);
     $("#web-time-total").textContent = fmtDuration(total);
 
-    $("#web-sections").innerHTML = SECTIONS.map(([key, label]) => {
-      const value = totals[key];
-      return `<div class="usage-row" style="--accent:${SECTION_COLORS[key]}">
-        <span class="usage-label">${label}</span>
-        <div class="usage-track"><span style="width:${((value / max) * 100).toFixed(1)}%"></span></div>
-        <span class="usage-value">${fmtDuration(value)}</span>
-      </div>`;
-    }).join("");
+    if (sections.length === 0) {
+      $("#web-sections").innerHTML = '<p class="kempty">Aún no hay partidas registradas.</p>';
+      return;
+    }
+
+    const max = Math.max(...sections.map((section) => Number(section.seconds) || 0), 1);
+    $("#web-sections").innerHTML = sections
+      .map((section, index) => {
+        const value = Number(section.seconds) || 0;
+        const color = SECTION_COLORS[index % SECTION_COLORS.length];
+        return `<div class="usage-row" style="--accent:${color}">
+          <span class="usage-label">${esc(section.label)}</span>
+          <div class="usage-track"><span style="width:${((value / max) * 100).toFixed(1)}%"></span></div>
+          <span class="usage-value">${fmtDuration(value)}</span>
+        </div>`;
+      })
+      .join("");
   }
 
   function renderSessions() {
-    const days = data.series.slice(-7);
-    const max = Math.max(...days.map((day) => day.avgSeconds), 1);
+    const days = (state.summary?.series ?? []).slice(-7);
+    if (days.length === 0) {
+      $("#web-sessions").innerHTML = '<p class="kempty">Sin sesiones registradas.</p>';
+      return;
+    }
+    const max = Math.max(...days.map((day) => Number(day.avgSeconds) || 0), 1);
     $("#web-sessions").innerHTML = days
       .map((day) => {
         const date = new Date(`${day.date}T00:00:00`);
         const weekday = fmtWeekday.format(date).replace(".", "");
-        const height = Math.max(8, (day.avgSeconds / max) * 100);
-        return `<div class="session-col" title="${shortDate(day.date)}: ${fmtAverage(day.avgSeconds)} de media">
-          <span class="session-value">${Math.round(day.avgSeconds / 60)}′</span>
+        const seconds = Number(day.avgSeconds) || 0;
+        const height = Math.max(8, (seconds / max) * 100);
+        return `<div class="session-col" title="${shortDate(day.date)}: ${fmtAverage(
+          seconds
+        )} de media · ${day.sessions} sesiones">
+          <span class="session-value">${Math.round(seconds / 60)}′</span>
           <div class="session-track"><span style="height:${height.toFixed(1)}%"></span></div>
           <span class="session-day">${weekday}</span>
         </div>`;
@@ -331,50 +407,65 @@
 
   function filteredUsers() {
     const query = state.query.trim().toLowerCase();
-    return visibleUsers()
+    return state.users
       .filter((user) => {
         if (state.plan !== "todos" && user.plan !== state.plan) return false;
         if (!query) return true;
-        return `${user.name} ${user.email}`.toLowerCase().includes(query);
+        return `${user.name} ${user.email ?? ""}`.toLowerCase().includes(query);
       })
-      .sort((a, b) => new Date(b.lastSeenAt) - new Date(a.lastSeenAt));
+      .sort((left, right) => {
+        const leftTime = left.lastSeenAt ? new Date(left.lastSeenAt).getTime() : 0;
+        const rightTime = right.lastSeenAt ? new Date(right.lastSeenAt).getTime() : 0;
+        return rightTime - leftTime;
+      });
   }
 
   function renderUsers() {
     const users = filteredUsers();
-    const total = visibleUsers().length;
+    const total = stats().total;
 
     if (users.length === 0) {
-      $("#web-user-body").innerHTML =
-        '<tr><td colspan="7" class="empty">No hay usuarios con estos filtros.</td></tr>';
+      const message =
+        state.users.length === 0
+          ? "Aún no hay cuentas registradas."
+          : "No hay usuarios con estos filtros.";
+      $("#web-user-body").innerHTML = `<tr><td colspan="7" class="empty">${message}</td></tr>`;
     } else {
       $("#web-user-body").innerHTML = users
         .map((user) => {
-          const color = PLAN_COLORS[user.plan] ?? "#9AA2B8";
+          const color = planColor(user.plan);
+          const isSelf = state.currentUser?.id === user.id;
+          const lastSeen = user.lastSeenAt
+            ? `<td class="muted-cell" title="${new Date(user.lastSeenAt).toLocaleString("es-ES")}">${timeAgo(
+                user.lastSeenAt
+              )}</td>`
+            : '<td class="muted-cell">Nunca</td>';
           return `<tr>
             <td>
               <div class="user-cell">
                 <span class="avatar" style="--accent:${color}">${esc(initials(user.name))}</span>
                 <div class="user-copy">
-                  <span class="user-name">${esc(user.name)}</span>
-                  <span class="user-email">${esc(user.email)}</span>
+                  <span class="user-name">${esc(user.name)}${
+            user.role === "admin" ? '<span class="user-role">Admin</span>' : ""
+          }</span>
+                  <span class="user-email">${esc(user.email ?? "Sin correo")}</span>
                 </div>
               </div>
             </td>
             <td><span class="plan" style="--accent:${color};color:${color};background:${rgba(
             color,
             0.1
-          )};border-color:${rgba(color, 0.26)}">${esc(user.plan)}</span></td>
+          )};border-color:${rgba(color, 0.26)}">${esc(planLabel(user.plan))}</span></td>
             <td class="muted-cell">${fmtDate.format(new Date(user.joinedAt))}</td>
-            <td class="muted-cell" title="${new Date(user.lastSeenAt).toLocaleString("es-ES")}">${timeAgo(
-            user.lastSeenAt
-          )}</td>
-            <td class="time-cell">${fmtDuration(user.totalSeconds)}</td>
-            <td class="time-cell">${user.sessions}</td>
+            ${lastSeen}
+            <td class="time-cell" title="Tiempo estimado de sesión. Juego: ${fmtDuration(
+              user.gameplaySeconds
+            )} en ${user.runs} partidas.">${fmtDuration(user.usageSeconds)}</td>
+            <td class="time-cell">${fmtNumber.format(user.sessions)}</td>
             <td>
-              <button type="button" class="delete-btn" data-delete="${user.id}" aria-label="Eliminar a ${esc(
-            user.name
-          )}" title="Eliminar usuario">
+              <button type="button" class="delete-btn" data-delete="${esc(user.id)}" ${
+            isSelf ? 'disabled title="No puedes eliminar tu propia cuenta"' : 'title="Eliminar usuario"'
+          } aria-label="Eliminar a ${esc(user.name)}">
                 <svg class="icon"><use href="#i-trash"/></svg>
               </button>
             </td>
@@ -383,30 +474,14 @@
         .join("");
     }
 
-    $("#web-user-count").textContent = `${total} ${total === 1 ? "cuenta" : "cuentas"}`;
-    $("#web-user-footer").textContent = `${users.length} de ${total} usuarios`;
-  }
-
-  let pendingDelete = null;
-
-  function openDeleteDialog(id) {
-    const user = data.users.find((entry) => entry.id === id);
-    if (!user) return;
-    pendingDelete = id;
-    $("#delete-copy").innerHTML = `Se eliminará a <strong>${esc(
-      user.name
-    )}</strong> y sus ${fmtDuration(user.totalSeconds)} de uso del panel.`;
-    $("#delete-dialog").showModal();
-  }
-
-  function deleteUser(id) {
-    const user = data.users.find((entry) => entry.id === id);
-    if (!user) return;
-    deleted.add(id);
-    persistDeleted();
-    pendingDelete = null;
-    renderAll();
-    toast(`Usuario eliminado: ${user.name}.`);
+    $("#web-user-count").textContent = `${fmtNumber.format(total)} ${
+      total === 1 ? "cuenta" : "cuentas"
+    }`;
+    $("#web-user-footer").textContent = `${users.length} de ${plural(
+      total,
+      "usuario",
+      "usuarios"
+    )}`;
   }
 
   let toastTimer = null;
@@ -419,6 +494,59 @@
     toastTimer = window.setTimeout(() => element.classList.remove("is-visible"), 3200);
   }
 
+  function openDeleteDialog(id) {
+    const user = state.users.find((entry) => entry.id === id);
+    if (!user) return;
+    state.pendingDelete = user;
+    const name = user.name || "Invitado";
+    $("#delete-name").textContent = name;
+    $("#delete-copy").innerHTML = `Se eliminará permanentemente a <strong>${esc(
+      name
+    )}</strong> y todos sus datos asociados. La acción no se puede deshacer.`;
+    const input = $("#delete-confirm");
+    input.value = "";
+    const button = $("#confirm-delete");
+    button.disabled = true;
+    button.textContent = "Eliminar definitivamente";
+    $("#delete-dialog").showModal();
+    input.focus();
+  }
+
+  function closeDeleteDialog() {
+    state.pendingDelete = null;
+    $("#delete-dialog").close();
+  }
+
+  async function confirmDelete() {
+    const user = state.pendingDelete;
+    const input = $("#delete-confirm");
+    if (!user || input.value.trim() !== user.name) return;
+    const button = $("#confirm-delete");
+    button.disabled = true;
+    button.textContent = "Eliminando…";
+    try {
+      await api(`${API}/users/${encodeURIComponent(user.id)}`, {
+        method: "DELETE",
+        body: JSON.stringify({ confirm: input.value.trim() }),
+      });
+      closeDeleteDialog();
+      toast(`Cuenta eliminada: ${user.name}.`);
+      await loadData({ silent: true });
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = "Eliminar definitivamente";
+      if (error.code === "novaris.delete.last_admin") {
+        toast("No se puede eliminar al último administrador.");
+      } else if (error.code === "novaris.delete.self") {
+        toast("No puedes eliminar tu propia cuenta.");
+      } else if (error.code === "novaris.delete.confirm_mismatch") {
+        toast("La confirmación no coincide con el nombre.");
+      } else if (error.code !== "unauthorized") {
+        toast("No se pudo eliminar la cuenta.");
+      }
+    }
+  }
+
   function renderAll() {
     renderKpis();
     renderActivity();
@@ -426,6 +554,62 @@
     renderSections();
     renderSessions();
     renderUsers();
+  }
+
+  async function loadData({ silent = false } = {}) {
+    if (state.loading) return false;
+    state.loading = true;
+    if (!silent) setStatus("Cargando datos de la base de datos…");
+    try {
+      const [summary, usersPayload] = await Promise.all([
+        api(`${API}/summary?days=14`),
+        api(`${API}/users`),
+      ]);
+      state.summary = summary;
+      state.users = Array.isArray(usersPayload.users) ? usersPayload.users : [];
+      populatePlanFilter();
+      renderAll();
+      const updated = new Date(summary.updatedAt ?? Date.now());
+      setStatus(
+        `Datos reales · actualizado ${updated.toLocaleTimeString("es-ES", {
+          hour: "2-digit",
+          minute: "2-digit",
+        })}`
+      );
+      $("#sync-date").textContent = `Web ${updated.toLocaleDateString("es-ES")}`;
+      return true;
+    } catch (error) {
+      if (error && error.code === "unauthorized") return false;
+      setStatus("No se pudieron cargar los datos. Reintenta con Actualizar.", true);
+      $("#web-kpis").innerHTML = "";
+      $("#web-user-body").innerHTML =
+        '<tr><td colspan="7" class="empty">Sin conexión con la base de datos.</td></tr>';
+      $("#web-user-count").textContent = "—";
+      $("#web-user-footer").textContent = "—";
+      $("#web-sections").innerHTML = '<p class="kempty">Sin datos.</p>';
+      $("#web-activity").innerHTML = "";
+      $("#web-sessions").innerHTML = "";
+      $("#web-movements").innerHTML = '<li class="kempty">Sin movimientos.</li>';
+      console.error("[novaris] web data", error);
+      return false;
+    } finally {
+      state.loading = false;
+    }
+  }
+
+  async function loadCurrentUser() {
+    try {
+      const response = await fetch("/api/auth/me", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const payload = await response.json();
+      state.currentUser = payload?.user ?? null;
+      const label = state.currentUser?.username ?? state.currentUser?.email ?? "Administrador";
+      $("#admin-user").textContent = label;
+    } catch {
+      // La sesión ya está validada en el servidor para esta página.
+    }
   }
 
   $("#web-user-search").addEventListener("input", (event) => {
@@ -440,35 +624,42 @@
 
   $("#web-user-body").addEventListener("click", (event) => {
     const button = event.target.closest("[data-delete]");
-    if (button) openDeleteDialog(button.dataset.delete);
+    if (!button || button.disabled) return;
+    openDeleteDialog(button.dataset.delete);
   });
 
-  $("#confirm-delete").addEventListener("click", () => {
-    if (pendingDelete) deleteUser(pendingDelete);
-    $("#delete-dialog").close();
+  $("#delete-confirm").addEventListener("input", (event) => {
+    const user = state.pendingDelete;
+    $("#confirm-delete").disabled = !user || event.target.value.trim() !== user.name;
   });
 
-  $("#cancel-delete").addEventListener("click", () => {
-    pendingDelete = null;
-    $("#delete-dialog").close();
+  $("#delete-confirm").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !$("#confirm-delete").disabled) {
+      event.preventDefault();
+      confirmDelete();
+    }
   });
+
+  $("#confirm-delete").addEventListener("click", confirmDelete);
+
+  $("#cancel-delete").addEventListener("click", closeDeleteDialog);
 
   $("#delete-dialog").addEventListener("click", (event) => {
-    if (event.target === event.currentTarget) {
-      pendingDelete = null;
-      $("#delete-dialog").close();
-    }
+    if (event.target === event.currentTarget) closeDeleteDialog();
   });
 
-  $("#web-reset").addEventListener("click", () => {
-    deleted.clear();
+  $("#web-refresh").addEventListener("click", async () => {
+    const ok = await loadData();
+    if (ok) toast("Datos actualizados.");
+  });
+
+  $("#logout").addEventListener("click", async () => {
     try {
-      localStorage.removeItem(STORAGE_KEY);
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
     } catch {
-      // Sin almacenamiento, la lista ya está restaurada en memoria.
+      // La redirección cierra la vista aunque la petición no llegue.
     }
-    renderAll();
-    toast("Datos de ejemplo restaurados.");
+    window.location.replace(LOGIN_PATH);
   });
 
   let chartWidth = 0;
@@ -482,5 +673,6 @@
     }).observe($("#web-activity"));
   }
 
-  renderAll();
+  loadCurrentUser();
+  loadData();
 })();

@@ -6,8 +6,10 @@ Para sacar esto adelante, hemos estructurado la empresa dividiendo nuestras fort
 
 ## Panel de administración
 
-El directorio `admin/` contiene una página estática para consultar las tareas, el reparto del equipo, el tablero, la actividad de la web y la previsión financiera del primer año.
+El directorio `admin/` contiene el panel de Novaris: tareas, reparto del equipo, tablero, usuarios reales de CHALPROVE y previsión financiera del primer año.
 
-- Abre `admin/index.html` en el navegador.
-- Actualiza los datos con `node admin/sync.mjs`; el script genera `admin/data.json` y `admin/data.js` desde las incidencias públicas del repositorio.
+- Publicado en `https://chalprove.vercel.app/novaris`, con inicio de sesión y rol `admin`.
+- La migración `008_novaris_admins.sql` crea las cuentas `carlos@admin.chalprove`, `maxim@admin.chalprove` y `alain@admin.chalprove` con contraseña compartida. La contraseña se entrega fuera del repositorio y se cambia desde `/account`.
+- La copia que se sirve en producción vive en `chalprove-app/public/novaris/panel/`.
+- Actualiza los datos del proyecto con `node admin/sync.mjs`; el script genera `admin/data.json` y `admin/data.js` desde las incidencias públicas del repositorio.
 - Las instrucciones completas están en `admin/README.md`.

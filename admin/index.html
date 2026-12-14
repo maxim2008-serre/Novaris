@@ -3,13 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Resumen · Novaris</title>
-  <meta name="description" content="Panel de administración de Novaris: tareas, equipo, tablero y previsión financiera.">
+  <title>Panel · Novaris</title>
+  <meta name="description" content="Panel de administración de Novaris: tareas, equipo, tablero, usuarios reales y previsión financiera.">
+  <meta name="robots" content="noindex,nofollow">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -80,6 +78,11 @@
     <symbol id="i-chevron" viewBox="0 0 24 24">
       <path d="m6 9 6 6 6-6"/>
     </symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24">
+      <path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5"/>
+      <path d="M15 8l4 4-4 4"/>
+      <path d="M19 12H9"/>
+    </symbol>
     <symbol id="i-github" viewBox="0 0 24 24">
       <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2.17c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.78 1.05.78 2.12v3.14c0 .31.21.68.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
     </symbol>
@@ -135,6 +138,7 @@
           <svg class="icon icon--fill"><use href="#i-github"/></svg>
           <span>maxim2008-serre/Novaris</span>
         </a>
+        <span class="admin-signed" id="admin-user">—</span>
       </div>
     </aside>
 
@@ -149,6 +153,9 @@
           <span class="top-counts" id="top-counts">—</span>
           <button class="icon-btn" id="reload" type="button" title="Recargar datos" aria-label="Recargar datos">
             <svg class="icon"><use href="#i-refresh"/></svg>
+          </button>
+          <button class="icon-btn" id="logout" type="button" title="Cerrar sesión" aria-label="Cerrar sesión">
+            <svg class="icon"><use href="#i-logout"/></svg>
           </button>
           <a class="btn btn-primary" href="https://github.com/maxim2008-serre/Novaris/issues" target="_blank" rel="noreferrer">
             <span>GitHub</span>
@@ -220,16 +227,18 @@
             <div>
               <p class="eyebrow">Producto</p>
               <h1>Web</h1>
-              <p class="lede">Usuarios, tiempo de uso y evolución de la aplicación en los últimos días.</p>
+              <p class="lede">Usuarios reales, tiempo de uso y evolución de la aplicación en los últimos días.</p>
             </div>
             <div class="page-actions">
-              <span class="badge badge--violet">Datos de ejemplo</span>
-              <button type="button" class="btn btn-ghost" id="web-reset">
+              <span class="badge badge--violet" id="web-source">En vivo</span>
+              <button type="button" class="btn btn-ghost" id="web-refresh">
                 <svg class="icon"><use href="#i-refresh"/></svg>
-                <span>Restaurar</span>
+                <span>Actualizar</span>
               </button>
             </div>
           </header>
+
+          <p class="web-status" id="web-status" role="status">Cargando datos de la base de datos…</p>
 
           <div class="kpi-grid" id="web-kpis"></div>
 
@@ -263,7 +272,7 @@
               <header class="panel-head">
                 <div>
                   <p class="panel-eyebrow">Tiempo</p>
-                  <h2>Uso por sección</h2>
+                  <h2>Uso por actividad</h2>
                 </div>
                 <span class="badge" id="web-time-total">—</span>
               </header>
@@ -326,7 +335,7 @@
             </div>
             <footer class="table-foot">
               <span id="web-user-footer">—</span>
-              <span class="hint">Los cambios se guardan en este navegador.</span>
+              <span class="hint">Las bajas son definitivas y quedan registradas en auditoría.</span>
             </footer>
           </article>
         </section>
@@ -465,9 +474,13 @@
       <p class="eyebrow">Cuentas</p>
       <h2 id="delete-title">Eliminar usuario</h2>
       <p class="modal-copy" id="delete-copy"></p>
+      <label class="modal-field" for="delete-confirm">
+        Escribe <strong id="delete-name">—</strong> para confirmar
+        <input type="text" id="delete-confirm" autocomplete="off" spellcheck="false">
+      </label>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="cancel-delete">Cancelar</button>
-        <button type="button" class="btn btn-danger" id="confirm-delete">Eliminar</button>
+        <button type="button" class="btn btn-danger" id="confirm-delete" disabled>Eliminar definitivamente</button>
       </div>
     </div>
   </dialog>
@@ -475,7 +488,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="data.js"></script>
-  <script src="web-data.js"></script>
   <script src="app.js"></script>
   <script src="web.js"></script>
 </body>
